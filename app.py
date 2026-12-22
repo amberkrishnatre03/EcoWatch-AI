@@ -93,29 +93,30 @@ with t2:
         with st.container(border=True):
             st.markdown(f"#### 🩺 Medical, Airways & Lung Diet · {persona}")
             st.markdown("\n\n".join(f"- {x}" for x in b["medical_and_diet"]))
+            st.caption(f"Daily PM2.5 Load: ~{cur['pm2_5']/22:.1f} cig/day · {cur['pm2_5']/15:.1f}× WHO limit · 6h Spike Risk: {res['spike_prob']}%")
 
     with top_r:
         history = st.session_state.setdefault("chat", {}).setdefault(city, [])
         with st.container(border=True):
-            st.subheader(f"💬 EcoWatch Copilot · {city}")
+            st.markdown(f"#### 💬 EcoWatch Copilot · {city}")
             q1, q2 = st.columns(2)
             quick_q = (
                 "What H13 HEPA settings, indoor rules, and foods protect lungs best at this AQI?" if q1.button("🏠 Purifier & Diet?", use_container_width=True)
                 else ("Give me exact fog visibility, Car AC vs two-wheeler rules right now." if q2.button("🌫️ Fog & Driving?", use_container_width=True) else None)
             )
-            chat_box = st.container(height=185) if len(history) >= 2 else st.container()
+            chat_box = st.container(height=185, border=False) if history else st.container()
             with chat_box:
                 if not history and not quick_q:
-                    with st.chat_message("assistant"):
-                        st.write(f"Ready for **{city}** ({cur['aqi']:.0f} AQI, {cur['humidity']}% RH). Ask anything for **{persona}**.")
-                for user_msg, ai_msg in history[-3:]:
-                    with st.chat_message("user"):
-                        st.write(user_msg)
-                    with st.chat_message("assistant"):
-                        st.markdown(ai_msg)
-            with st.form("ask_form", clear_on_submit=True):
-                typed_q = st.text_input("Ask", placeholder="Ask about HEPA, asthma, fog driving, kids, foods...", label_visibility="collapsed")
-                asked = st.form_submit_button("Send →", use_container_width=True)
+                    st.info(f"Ready for **{city}** ({cur['aqi']:.0f} AQI, {cur['humidity']}% RH). Ask anything for **{persona}**.")
+                for idx, (user_msg, ai_msg) in enumerate(reversed(history[-4:])):
+                    st.markdown(f"<div style='background:rgba(56,189,248,0.12);border-left:3px solid #38BDF8;padding:6px 10px;border-radius:8px;margin-bottom:6px;'><b>You:</b> {user_msg}</div>", unsafe_allow_html=True)
+                    st.markdown(ai_msg)
+                    if idx < min(len(history), 4) - 1:
+                        st.divider()
+            with st.form("ask_form", clear_on_submit=True, border=False):
+                i_col, b_col = st.columns([3.5, 1.0])
+                typed_q = i_col.text_input("Ask", placeholder="Ask about HEPA, asthma, fog driving, kids...", label_visibility="collapsed")
+                asked = b_col.form_submit_button("Send →", use_container_width=True)
             prompt_q = quick_q or (typed_q.strip() if asked and typed_q.strip() else None)
             if prompt_q:
                 with st.spinner("Analyzing telemetry..."):
