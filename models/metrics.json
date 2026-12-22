@@ -1,0 +1,81 @@
+{
+  "horizons": {
+    "1h": {
+      "Persistence RMSE": 19.91,
+      "Ridge RMSE": 17.87,
+      "LightGBM RMSE": 16.64,
+      "LightGBM MAE": 6.53,
+      "% Gain vs Persistence": 16.43,
+      "80% Coverage": 0.779
+    },
+    "6h": {
+      "Persistence RMSE": 61.12,
+      "Ridge RMSE": 47.06,
+      "LightGBM RMSE": 42.02,
+      "LightGBM MAE": 23.32,
+      "% Gain vs Persistence": 31.25,
+      "80% Coverage": 0.76
+    },
+    "24h": {
+      "Persistence RMSE": 59.93,
+      "Ridge RMSE": 54.54,
+      "LightGBM RMSE": 53.94,
+      "LightGBM MAE": 31.61,
+      "% Gain vs Persistence": 10.0,
+      "80% Coverage": 0.753
+    }
+  },
+  "train_stats": {
+    "aqi": {
+      "mean": 116.56132817940642,
+      "std": 116.06112021894738
+    },
+    "pm2_5": {
+      "mean": 51.17328137953904,
+      "std": 43.50035735199116
+    },
+    "temperature_2m": {
+      "mean": 25.301844221522128,
+      "std": 6.462040494863811
+    },
+    "wind_speed_10m": {
+      "mean": 8.312087962195326,
+      "std": 4.356257151295528
+    }
+  },
+  "data_stats": {
+    "total_rows": 344640,
+    "train_end": "2026-05-14 13:00:00",
+    "test_start": "2026-07-25 09:00:00"
+  },
+  "spike_6h": {
+    "pr_auc": 0.866,
+    "brier": 0.043
+  },
+  "error_by_city": {
+    "Noida": 55.4,
+    "Gurgaon": 55.29,
+    "New Delhi": 40.91,
+    "Ghaziabad": 37.62,
+    "Meerut": 37.45,
+    "Jaipur": 25.83,
+    "Lucknow": 25.64,
+    "Patna": 24.2,
+    "Kolkata": 24.02,
+    "Chandigarh": 21.87,
+    "Mumbai": 18.39,
+    "Bhubaneswar": 17.95,
+    "Ahmedabad": 13.19,
+    "Indore": 12.24,
+    "Pune": 11.4,
+    "Bhopal": 10.67,
+    "Hyderabad": 9.58,
+    "Kochi": 9.24,
+    "Bangalore": 7.93,
+    "Chennai": 7.51
+  },
+  "error_by_season": {
+    "Monsoon/Post": 22.22,
+    "Winter": 25.71
+  }
+}

@@ -1,197 +1,148 @@
-from flask import Flask, render_template, request
-from utils.api_fetch import get_live_data, get_aqi_forecast
-from utils.predictor import predict_aqi_trend, ml_predict_aqi
-from utils.alert_system import asthma_alert, send_whatsapp_alert
-from utils.report_generator import generate_detailed_report
-from utils.health_risk import calculate_health_risks
-import time
+"""EcoWatch AI — Clean Frosted-Glass Telemetry & AI Copilot."""
 
-city_map_cache = None
-last_updated = 0
+import base64
+import os
+from pathlib import Path
 
-app = Flask(__name__)
+import httpx
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from dotenv import load_dotenv
 
-# 20 Major Indian Cities
-city_coordinates = {
-    "New Delhi": (28.6139, 77.2090),
-    "Mumbai": (19.0760, 72.8777),
-    "Bangalore": (12.9716, 77.5946),
-    "Chennai": (13.0827, 80.2707),
-    "Hyderabad": (17.3850, 78.4867),
-    "Kolkata": (22.5726, 88.3639),
-    "Pune": (18.5204, 73.8567),
-    "Ahmedabad": (23.0225, 72.5714),
-    "Jaipur": (26.9124, 75.7873),
-    "Lucknow": (26.8467, 80.9462),
-    "Chandigarh": (30.7333, 76.7794),
-    "Gurgaon": (28.4595, 77.0266),
-    "Noida": (28.5355, 77.3910),
-    "Ghaziabad": (28.6692, 77.4538),
-    "Meerut": (28.9845, 77.7064),
-    "Bhopal": (23.2599, 77.4126),
-    "Indore": (22.7196, 75.8577),
-    "Patna": (25.5941, 85.1376),
-    "Kochi": (9.9312, 76.2673),
-    "Bhubaneswar": (20.2961, 85.8245)
-}
+from ml import CITIES
+
+load_dotenv()
+st.set_page_config(page_title="EcoWatch AI", page_icon="🌍", layout="wide", initial_sidebar_state="collapsed")
+
+if Path("assets/bg.jpg").exists():
+    b64 = base64.b64encode(Path("assets/bg.jpg").read_bytes()).decode()
+    st.markdown(f"""<style>
+    #MainMenu, footer, [data-testid="stSidebar"], [data-testid="collapsedControl"] {{ display: none; }}
+    .block-container {{ padding-top: 1.2rem !important; }} header[data-testid="stHeader"], [data-testid="stMain"] {{ background: transparent !important; }}
+    [data-testid="stAppViewContainer"] {{ background: linear-gradient(rgba(5,7,12,0.34), rgba(5,7,12,0.68)), url('data:image/jpeg;base64,{b64}') center bottom / cover fixed no-repeat !important; }}
+    [data-testid="stMetric"], [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stChatMessage"] {{ background: rgba(12,15,22,0.64) !important; backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.08) !important; border-radius: 14px !important; padding: 14px 18px !important; }}
+    </style>""", unsafe_allow_html=True)
+
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 
-@app.route('/', methods=['GET', 'POST'])
-def home():
-    city = "New Delhi"
-    prediction = ""
-    alert = ""
+@st.cache_data(ttl=600)
+def call_api(method: str, path: str, payload: dict | None = None):
+    url = f"{API_URL.rstrip('/')}{path}"
+    r = httpx.post(url, json=payload, timeout=45.0) if method == "POST" else httpx.get(url, timeout=45.0)
+    r.raise_for_status()
+    return r.json()
 
-    if request.method == 'POST':
-        city = request.form.get("city", "New Delhi")
 
-    # Get coordinates for selected city
-    lat, lon = city_coordinates.get(city, city_coordinates["New Delhi"])
+def aqi_label(aqi: float) -> str:
+    for lim, name in [(50, "GOOD"), (100, "SATISFACTORY"), (200, "MODERATE"), (300, "POOR"), (400, "VERY POOR")]:
+        if aqi <= lim:
+            return name
+    return "SEVERE"
 
-    # Get live weather + AQI data
-    data = get_live_data(city, lat, lon)
 
-    # Get AQI forecast trend graph data
-    aqi_forecast = get_aqi_forecast(lat, lon)
+h1, h2, h3 = st.columns([2.5, 1.0, 0.45])
+h1.title("EcoWatch AI")
+city = h2.selectbox("City", list(CITIES.keys()), label_visibility="collapsed")
+if h3.button("↻ Refresh"):
+    st.cache_data.clear()
 
-    # Prediction systems
-    prediction = predict_aqi_trend(data["aqi"])
-    alert = asthma_alert(data["aqi"])
-    report = generate_detailed_report(city, data)
+res = call_api("POST", "/predict", {"city": city, "include_ai": False})
+metrics = call_api("GET", "/metrics")
+cur, fc, hist_df = res["current"], res["forecasts"], pd.DataFrame(res["history_48h"])
+status = aqi_label(cur["aqi"])
 
-    # Severity Badge Logic
-    if data["aqi"] <= 50:
-        severity_badge = "GREEN"
-    elif data["aqi"] <= 100:
-        severity_badge = "YELLOW"
-    elif data["aqi"] <= 200:
-        severity_badge = "ORANGE"
+st.caption(f"Live Station: **{city} ({status})** · `{res['time']} UTC` · PM2.5: **{cur['pm2_5']} µg/m³** ({cur['pm2_5']/15:.1f}x WHO) · Wind: **{cur['wind']} m/s** · Humidity: **{cur['humidity']}%**")
+st.progress(min(1.0, cur["aqi"] / 500), text=f"CPCB AQI Scale: {cur['aqi']:.0f} / 500 ({status})")
+
+k1, k2, k3, k4, k5 = st.columns(5)
+k1.metric(f"Current AQI · {status}", f"{cur['aqi']:.0f}")
+k2.metric("+1h Forecast", fc["1h"]["q50"], f"{fc['1h']['q50'] - cur['aqi']:+.1f}", delta_color="inverse")
+k3.metric("+6h Forecast", fc["6h"]["q50"], f"{fc['6h']['q50'] - cur['aqi']:+.1f}", delta_color="inverse")
+k4.metric("+24h Forecast", fc["24h"]["q50"], f"{fc['24h']['q50'] - cur['aqi']:+.1f}", delta_color="inverse")
+k5.metric(f"6h Spike · CI {fc['6h']['q10']:.0f}–{fc['6h']['q90']:.0f}", f"{res['spike_prob']}%")
+
+t1, t2, t3 = st.tabs(["Live Cockpit & 3D", "AI Health & Travel Advisor", "Model & Postgres Logs"])
+
+with t1:
+    c1, c2 = st.columns([1.3, 1])
+    recent = hist_df.tail(24)
+    fx = [recent["time"].iloc[-1], "+1h", "+6h", "+24h"]
+    ym, yl, yh = [cur["aqi"], fc["1h"]["q50"], fc["6h"]["q50"], fc["24h"]["q50"]], [cur["aqi"], fc["1h"]["q10"], fc["6h"]["q10"], fc["24h"]["q10"]], [cur["aqi"], fc["1h"]["q90"], fc["6h"]["q90"], fc["24h"]["q90"]]
+    fig_t = go.Figure([
+        go.Scatter(x=recent["time"], y=recent["aqi"], name="Past 24h", line=dict(color="#94A3B8", width=2.5, shape="spline")),
+        go.Scatter(x=fx + fx[::-1], y=yh + yl[::-1], fill="toself", fillcolor="rgba(56,189,248,0.16)", line=dict(color="rgba(0,0,0,0)"), name="80% Band"),
+        go.Scatter(x=fx, y=ym, name="Forecast", line=dict(color="#38BDF8", width=3.5, shape="spline")),
+    ]).add_hline(y=200, line_dash="dot", line_color="#F43F5E")
+    fig_t.update_layout(template="plotly_dark", title="24h Observed → +24h Forecast", paper_bgcolor="rgba(12,15,22,0.56)", height=400, legend=dict(orientation="h", y=1.02, x=0))
+    c1.plotly_chart(fig_t, use_container_width=True)
+
+    fig_3d = px.scatter_3d(hist_df, x="wind", y="humidity", z="aqi", color="aqi", title="3D Atmospheric Cube (Wind × RH × AQI)", template="plotly_dark", height=400)
+    fig_3d.update_layout(paper_bgcolor="rgba(12,15,22,0.56)")
+    c2.plotly_chart(fig_3d, use_container_width=True)
+
+with t2:
+    persona = st.radio("Tailor AI advice for:", ["Everyone", "Asthma & Breathing", "Elderly Care", "Driver / Bike Rider", "Parent & Kids", "Fitness / Runner"], horizontal=True)
+    with st.spinner(f"Personalizing intelligence for {persona}..."):
+        b = call_api("POST", "/briefing", {"forecast": res, "persona": persona})
+
+    top_l, top_r = st.columns([1.25, 1.0])
+    with top_l:
+        with st.container(border=True):
+            st.markdown(f"#### 🩺 Medical, Airways & Lung Diet · {persona}")
+            st.markdown("\n\n".join(f"- {x}" for x in b["medical_and_diet"]))
+
+    with top_r:
+        history = st.session_state.setdefault("chat", {}).setdefault(city, [])
+        with st.container(border=True):
+            st.subheader(f"💬 EcoWatch Copilot · {city}")
+            q1, q2 = st.columns(2)
+            quick_q = (
+                "What H13 HEPA settings, indoor rules, and foods protect lungs best at this AQI?" if q1.button("🏠 Purifier & Diet?", use_container_width=True)
+                else ("Give me exact fog visibility, Car AC vs two-wheeler rules right now." if q2.button("🌫️ Fog & Driving?", use_container_width=True) else None)
+            )
+            chat_box = st.container(height=185) if len(history) >= 2 else st.container()
+            with chat_box:
+                if not history and not quick_q:
+                    with st.chat_message("assistant"):
+                        st.write(f"Ready for **{city}** ({cur['aqi']:.0f} AQI, {cur['humidity']}% RH). Ask anything for **{persona}**.")
+                for user_msg, ai_msg in history[-3:]:
+                    with st.chat_message("user"):
+                        st.write(user_msg)
+                    with st.chat_message("assistant"):
+                        st.markdown(ai_msg)
+            with st.form("ask_form", clear_on_submit=True):
+                typed_q = st.text_input("Ask", placeholder="Ask about HEPA, asthma, fog driving, kids, foods...", label_visibility="collapsed")
+                asked = st.form_submit_button("Send →", use_container_width=True)
+            prompt_q = quick_q or (typed_q.strip() if asked and typed_q.strip() else None)
+            if prompt_q:
+                with st.spinner("Analyzing telemetry..."):
+                    ans = httpx.post(f"{API_URL.rstrip('/')}/ask", json={"question": prompt_q, "forecast": res, "persona": persona}, timeout=45.0).json()
+                history.append((prompt_q, ans["answer"]))
+                st.rerun()
+
+    c_fog, c_home, c_move = st.columns(3)
+    for col, title, key in [
+        (c_fog, "🌫️ Fog, Roads & Commute", "fog_and_travel"),
+        (c_home, "🏠 Purifier & Home Sealing", "home_and_hepa"),
+        (c_move, "🏃 Kids, Exercise & Timing", "exercise_and_routine"),
+    ]:
+        with col.container(border=True):
+            st.markdown(f"#### {title}")
+            st.markdown("\n\n".join(f"- {x}" for x in b[key]))
+
+    sdf = pd.DataFrame(res["shap"]).sort_values("shap")
+    st.plotly_chart(px.bar(sdf, x="shap", y="feature", orientation="h", title="Local TreeSHAP Drivers (+6h Forecast)", template="plotly_dark", height=280), use_container_width=True)
+
+with t3:
+    st.dataframe(pd.DataFrame(metrics["horizons"]).T, use_container_width=True)
+    st.caption(f"Calibrated 6h Spike Classifier · PR-AUC: `{metrics['spike_6h']['pr_auc']}` · Brier: `{metrics['spike_6h']['brier']}`")
+    live = {"aqi": cur["aqi"], "pm2_5": cur["pm2_5"], "temperature_2m": cur["temp"], "wind_speed_10m": cur["wind"]}
+    st.dataframe(pd.DataFrame([{"Feature": k, "Live": round(live[k], 2), "Train Mean": round(s["mean"], 2), "Z-Shift": round(abs(live[k] - s["mean"]) / s["std"], 2)} for k, s in metrics["train_stats"].items()]), use_container_width=True)
+    logs_df = pd.DataFrame(call_api("GET", "/logs?limit=15"))
+    if not logs_df.empty:
+        st.dataframe(logs_df, use_container_width=True)
     else:
-        severity_badge = "RED"
-
-    # ML AQI Prediction
-    ml_prediction = ml_predict_aqi(
-        data["temperature"],
-        data["humidity"],
-        data["wind_speed"]
-    )
-
-    # Health Risk Scores
-    health_risks = calculate_health_risks(data)
-
-    # WhatsApp Alert if AQI dangerous
-    # 🔥 Heat risk logic
-    if data["temperature"] > 40:
-        heat_alert = "🔥 Extreme heatstroke risk"
-    elif data["temperature"] > 35:
-        heat_alert = "⚠ Moderate heat stress"
-    else:
-        heat_alert = "✅ Normal temperature conditions"
-
-    # 🌧 Rain detection (basic)
-    if data["humidity"] > 75 and data["wind_speed"] > 3:
-        rain_alert = "🌧 Possible rainfall / storm conditions"
-    else:
-        rain_alert = "☀ No immediate rainfall risk"
-
-    # 📉 AQI trend logic
-    if data["aqi"] > 180:
-        trend = "📈 Pollution likely to worsen"
-    elif data["aqi"] > 120:
-        trend = "⚠ Pollution may fluctuate"
-    else:
-        trend = "📉 Air quality relatively stable"
-
-    # 📩 FINAL MESSAGE
-    message = f"""
-    🌍 *EcoWatch AI Intelligence Alert*
-
-    📍 Location: {city}
-
-    🌫 *Air Quality*
-    AQI: {data['aqi']}  
-    🚨 Unhealthy air conditions detected
-
-    🫁 *Health Impact*
-    • Respiratory irritation risk  
-    • Asthma & heart patients vulnerable  
-    • Children & elderly at risk  
-
-    🌡 *Heat Analysis*
-    Temperature: {data['temperature']}°C  
-    {heat_alert}
-
-    🌧 *Weather Risk*
-    {rain_alert}
-
-    📊 *AI Prediction*
-    {trend}
-
-    🛡 *Recommended Actions*
-    • Limit outdoor exposure 🚫  
-    • Wear mask 😷  
-    • Stay hydrated 💧  
-    • Keep indoor air clean 🏠  
-
-    ⚙ Real-time AI-driven environmental monitoring  
-    – EcoWatch AI
-    """
-
-    # 🚨 SEND ALERT ONLY WHEN NEEDED
-    if data["aqi"] > 150 or data["temperature"] > 38:
-        send_whatsapp_alert(message)
-
-    global city_map_cache, last_updated
-
-    # Refresh cache every 10 minutes
-    if city_map_cache is None or time.time() - last_updated > 600:
-        city_map_cache = []
-        last_updated = time.time()
-
-        for city_name, coords in city_coordinates.items():
-            city_data = get_live_data(city_name, coords[0], coords[1])
-
-            city_map_cache.append({
-                "name": city_name,
-                "lat": coords[0],
-                "lon": coords[1],
-                "aqi": city_data["aqi"]
-            })
-
-    city_map_data = city_map_cache
-
-    # 🌡 Heatstroke Risk
-    if data["temperature"] >= 40:
-        heat_risk = "🔥 High Heatstroke Risk"
-    elif data["temperature"] >= 35:
-        heat_risk = "⚠ Moderate Heat Stress"
-    else:
-        heat_risk = "✅ Normal Temperature"
-
-    # 🌧 Rain Prediction (simple logic)
-    if data["humidity"] > 70 and data["wind_speed"] > 3:
-        rain_prediction = "🌧 High chance of rain"
-    elif data["humidity"] > 60:
-        rain_prediction = "🌦 Possible rain"
-    else:
-        rain_prediction = "☀ No rain expected"
-
-    return render_template(
-        'index.html',
-        data=data,
-        city=city,
-        prediction=prediction,
-        alert=alert,
-        report=report,
-        ml_prediction=ml_prediction,
-        severity_badge=severity_badge,
-        health_risks=health_risks,
-        aqi_forecast=aqi_forecast,
-        city_map_data=city_map_data,
-        heat_risk=heat_risk,
-        rain_prediction=rain_prediction
-    )
-
-
-if __name__ == '__main__':
-    app.run(debug=True)
+        st.caption("No Postgres logs yet (set `DATABASE_URL` in `.env`).")
