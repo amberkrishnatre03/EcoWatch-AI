@@ -76,11 +76,11 @@ with t1:
         go.Scatter(x=fx + fx[::-1], y=yh + yl[::-1], fill="toself", fillcolor="rgba(56,189,248,0.16)", line=dict(color="rgba(0,0,0,0)"), name="80% Band"),
         go.Scatter(x=fx, y=ym, name="Forecast", line=dict(color="#38BDF8", width=3.5, shape="spline")),
     ]).add_hline(y=200, line_dash="dot", line_color="#F43F5E")
-    fig_t.update_layout(template="plotly_dark", title="24h Observed → +24h Forecast", paper_bgcolor="rgba(12,15,22,0.56)", height=400, legend=dict(orientation="h", y=1.02, x=0))
+    fig_t.update_layout(template="plotly_dark", title="24h Observed → +24h Forecast", paper_bgcolor="rgba(12,15,22,0.56)", plot_bgcolor="rgba(0,0,0,0)", height=400, legend=dict(orientation="h", y=1.02, x=0))
     c1.plotly_chart(fig_t, use_container_width=True)
 
     fig_3d = px.scatter_3d(hist_df, x="wind", y="humidity", z="aqi", color="aqi", title="3D Atmospheric Cube (Wind × RH × AQI)", template="plotly_dark", height=400)
-    fig_3d.update_layout(paper_bgcolor="rgba(12,15,22,0.56)")
+    fig_3d.update_layout(paper_bgcolor="rgba(12,15,22,0.56)", plot_bgcolor="rgba(0,0,0,0)")
     c2.plotly_chart(fig_3d, use_container_width=True)
 
 with t2:
